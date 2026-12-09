@@ -1,0 +1,944 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0E1A33">
+<meta name="description" content="Cycle-Sense: overnight cycle tracking from your band.">
+<title>Cycle-Sense</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0E1A33; --bg-deep: #0A1429; --panel: #15264B; --panel-2: #1B2F5A; --line: #26396A;
+    --ink: #E9ECF7; --muted: #9AA6C8; --faint: #6E7CA6;
+    --skin: #F2A57E; --room: #8FB3E8; --hr: #C3A6F0; --hrv: #7FD1B0; --luteal: #E58FA8; --fert: #7FD1C4;
+    --ok: #7FD1B0; --warn: #F2C879; --bad: #F08A8A;
+    --serif: "Fraunces", Georgia, serif; --sans: "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 16px; line-height: 1.55; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 20px; }
+
+  .top { position: sticky; top: 0; z-index: 5; background: rgba(14, 26, 51, .92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+  .top .wrap { display: flex; align-items: center; gap: 14px; height: 64px; }
+  .mark { font-family: var(--serif); font-size: 1.35rem; font-weight: 500; margin-right: auto; display: flex; align-items: center; gap: 10px; }
+  .moon { width: 18px; height: 18px; border-radius: 50%; box-shadow: inset -5px -2px 0 0 var(--skin); transform: rotate(-20deg); }
+  .pill { display: inline-flex; align-items: center; gap: 8px; font-size: .85rem; color: var(--muted); padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+  .pill.on .dot { background: var(--ok); } .pill.busy .dot { background: var(--warn); }
+  button { font: inherit; font-weight: 600; font-size: .95rem; border-radius: 10px; padding: 10px 16px; cursor: pointer; border: 1px solid transparent; transition: background .15s, border-color .15s; color: var(--ink); }
+  .primary { background: var(--skin); color: #3A1C0E; }
+  .primary:hover { background: #F6B896; }
+  .ghost { background: transparent; border-color: var(--line); }
+  .ghost:hover { border-color: var(--faint); }
+  .danger { background: transparent; border-color: rgba(240, 138, 138, .5); color: var(--bad); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  button:focus-visible, select:focus-visible { outline: 2px solid var(--room); outline-offset: 2px; }
+  .bar { height: 3px; overflow: hidden; }
+  .bar.run { background: var(--panel); }
+  .bar.run::after { content: ""; display: block; height: 100%; width: 30%; background: var(--skin); animation: slide 1.1s ease-in-out infinite; }
+  @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+  .msg { font-size: .9rem; color: var(--muted); padding: 10px 0 0; min-height: 1.6em; }
+  .msg.ok { color: var(--ok); } .msg.err { color: var(--bad); }
+  .after-sync { display: flex; flex-wrap: wrap; gap: 10px; padding-top: 10px; }
+  .demo-note { margin-top: 14px; font-size: .9rem; color: var(--warn); border: 1px dashed rgba(242, 200, 121, .5); border-radius: 10px; padding: 10px 14px; }
+
+  .hero { padding: 40px 0 24px; }
+  .phase { font-family: var(--serif); font-weight: 400; font-size: clamp(1.7rem, 4.2vw, 2.7rem); line-height: 1.2; margin: 0 0 12px; max-width: 24ch; }
+  .phase-sub { color: var(--muted); max-width: 62ch; margin: 0 0 24px; }
+  .trend { background: var(--bg-deep); border: 1px solid var(--line); border-radius: 18px; padding: 18px 18px 12px; }
+  .card-head { display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: baseline; margin-bottom: 8px; }
+  .card-head h2, .card-head h3 { font-size: 1rem; font-weight: 600; margin: 0 auto 0 0; }
+  .key { display: inline-flex; align-items: center; gap: 8px; font-size: .85rem; color: var(--muted); }
+  .sw { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+  .sw.box { height: 10px; width: 14px; border-radius: 3px; }
+  .sw.round { width: 8px; height: 8px; border-radius: 50%; }
+  .chart-box { position: relative; height: 300px; }
+  .chart-box.short { height: 220px; }
+
+  section.block { padding: 34px 0; border-top: 1px solid var(--line); }
+  .block > h2 { font-size: 1.25rem; font-weight: 600; margin: 0 0 4px; }
+  .meta { color: var(--muted); font-size: .9rem; margin: 0 0 18px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  .two { display: grid; grid-template-columns: 1fr 280px; gap: 22px; align-items: start; }
+
+  /* calendar */
+  .cal-wrap { display: grid; grid-template-columns: 1fr 320px; gap: 22px; align-items: start; }
+  .cal-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .cal-head h3 { font-family: var(--serif); font-weight: 500; font-size: 1.3rem; margin: 0 auto 0 0; }
+  .cal-head button { padding: 6px 12px; }
+  .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+  .cal .wd { text-align: center; font-size: .78rem; color: var(--faint); padding-bottom: 2px; }
+  .day { position: relative; aspect-ratio: 1 / 1; min-height: 40px; border-radius: 10px; border: 1px solid transparent; background: var(--bg-deep); color: var(--ink); font-weight: 500; font-size: .95rem; padding: 0; display: flex; align-items: center; justify-content: center; }
+  .day.out { visibility: hidden; }
+  .day.future { color: var(--faint); }
+  .day.today { border-color: var(--ink); }
+  .day.per { background: rgba(229, 143, 168, .32); }
+  .day.per.start { background: var(--luteal); color: #3B1222; }
+  .day.lut { background: rgba(229, 143, 168, .12); }
+  .day.fert { background: rgba(127, 209, 196, .16); }
+  .day.ovu { background: rgba(127, 209, 196, .42); color: #0B2E2A; }
+  .day.pred { border: 1.5px dashed var(--luteal); }
+  .day .n { position: absolute; bottom: 5px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--skin); }
+  .legend { display: grid; gap: 10px; }
+  .legend .key { color: var(--ink); }
+  .lg { width: 18px; height: 18px; border-radius: 5px; flex: none; }
+  .hint { color: var(--muted); font-size: .88rem; margin: 12px 0 0; }
+  .day .m { position: absolute; top: 5px; right: 6px; width: 5px; height: 5px; border-radius: 50%; background: var(--hr); }
+  .day .n.x { background: var(--faint); }
+  .day.sel { box-shadow: inset 0 0 0 2px var(--room); }
+  .legend-row { display: flex; flex-wrap: wrap; gap: 10px 18px; margin-top: 16px; }
+  .legend-row .lg { width: 14px; height: 14px; border-radius: 4px; }
+  .legend-row .key { color: var(--muted); }
+  .daypanel h3 { font-family: var(--serif); font-weight: 500; font-size: 1.25rem; margin: 0 0 12px; }
+  .field { margin-top: 14px; }
+  .field > span { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 6px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { font-weight: 500; font-size: .85rem; padding: 6px 11px; border-radius: 999px; background: var(--bg-deep); border: 1px solid var(--line); color: var(--ink); }
+  .chip[aria-pressed="true"] { background: var(--room); border-color: var(--room); color: #0E1A33; }
+  .chips.flow .chip[aria-pressed="true"] { background: var(--luteal); border-color: var(--luteal); color: #3B1222; }
+  .chips.dis .chip[aria-pressed="true"] { background: var(--fert); border-color: var(--fert); color: #0B2E2A; }
+  textarea { width: 100%; min-height: 64px; font: inherit; font-size: .92rem; color: var(--ink); background: var(--bg-deep); border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; resize: vertical; }
+  textarea:focus-visible, .chip:focus-visible, .day:focus-visible, .switch input:focus-visible + span { outline: 2px solid var(--room); outline-offset: 2px; }
+  .switch { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; font-size: .9rem; color: var(--ink); }
+  .switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .switch span.t { width: 36px; height: 20px; border-radius: 999px; background: var(--line); position: relative; transition: background .15s; flex: none; }
+  .switch span.t::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--ink); transition: transform .15s; }
+  .switch input:checked + span.t { background: var(--skin); }
+  .switch input:checked + span.t::after { transform: translateX(16px); background: #3A1C0E; }
+  .trend-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; align-items: center; margin-top: 10px; font-size: .85rem; color: var(--muted); }
+  .note-ok { color: var(--fert); font-size: .85rem; margin-top: 8px; }
+  tr.skip td { color: var(--faint); }
+  td.why { text-align: left; color: var(--warn); white-space: normal; min-width: 180px; font-size: .88rem; }
+  .bandrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 18px; }
+  .bandrow .panel { padding: 14px 16px; }
+  .bandrow .k { color: var(--muted); font-size: .85rem; }
+  .bandrow .v { font-size: 1.15rem; font-weight: 600; margin-top: 2px; }
+  .bandrow .s { color: var(--faint); font-size: .82rem; margin-top: 2px; }
+
+  dl.stats { margin: 0; }
+  .stats div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 11px 2px; border-bottom: 1px solid var(--line); }
+  .stats div:last-child { border-bottom: 0; }
+  .stats dt { color: var(--muted); font-size: .92rem; }
+  .stats dd { margin: 0; font-weight: 600; font-size: 1.05rem; font-variant-numeric: tabular-nums; text-align: right; }
+  .stats .skin dd { color: var(--skin); } .stats .hr dd { color: var(--hr); } .stats .hrv dd { color: var(--hrv); } .stats .room dd { color: var(--room); }
+  .head-row { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; justify-content: space-between; }
+  select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: .95rem; }
+  th, td { text-align: right; padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 500; font-size: .85rem; }
+  tr.lut td:first-child { box-shadow: inset 3px 0 0 var(--luteal); }
+  .table-scroll { overflow-x: auto; }
+  .more { margin-top: 12px; }
+
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+  .empty { color: var(--muted); padding: 18px 0; }
+  footer { color: var(--faint); font-size: .85rem; padding: 28px 0 48px; border-top: 1px solid var(--line); }
+  .hidden { display: none !important; }
+  #report { display: none; }
+
+  @media (max-width: 820px) {
+    .two, .cal-wrap { grid-template-columns: 1fr; }
+    .legend { grid-template-columns: 1fr 1fr; }
+  }
+  @media (max-width: 760px) {
+    .top .wrap { height: auto; padding-top: 10px; padding-bottom: 10px; flex-wrap: wrap; }
+    .pill { order: 3; }
+    .chart-box { height: 240px; } .chart-box.short { height: 200px; }
+    .cal { gap: 4px; } .day { min-height: 36px; font-size: .88rem; border-radius: 8px; }
+    th, td { padding: 9px 8px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .bar.run::after { animation: none; width: 100%; } }
+
+  @media print {
+    @page { margin: 16mm; }
+    html, body { background: #fff; color: #1d2433; font-size: 11pt; }
+    #app, .top, footer { display: none !important; }
+    #report { display: block; }
+    #report h1 { font-family: var(--serif); font-weight: 500; font-size: 20pt; margin: 0 0 4pt; }
+    #report h2 { font-size: 12pt; margin: 16pt 0 6pt; }
+    #report p { margin: 0 0 6pt; color: #3a4357; }
+    #report table { font-size: 10.5pt; }
+    #report th, #report td { border-bottom: 1px solid #d9dde6; padding: 5pt 6pt; color: #1d2433; white-space: normal; }
+    #report th { color: #5b6478; }
+    #report img { width: 100%; border: 1px solid #d9dde6; border-radius: 6pt; margin-top: 6pt; }
+    #report .note { font-size: 9.5pt; color: #5b6478; margin-top: 14pt; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="mark"><span class="moon" aria-hidden="true"></span>Cycle-Sense</div>
+    <span class="pill" id="pill"><span class="dot"></span><span id="pillText">Band not connected</span></span>
+    <button class="primary" id="syncBtn">Connect band</button>
+  </div>
+  <div class="bar" id="bar"></div>
+</header>
+
+<div id="app">
+<main class="wrap">
+  <div class="msg" id="msg">To sync, switch the band off and on, then press Connect band within 3 minutes.</div>
+  <div class="after-sync hidden" id="afterSync">
+    <button class="danger" id="eraseBtn">Erase band memory</button>
+    <button class="ghost" id="doneBtn">Disconnect</button>
+  </div>
+  <div class="demo-note hidden" id="demoNote">You are viewing simulated demo data, not readings from the band. Choose “Show my data” at the bottom to switch back.</div>
+
+  <section class="hero">
+    <h1 class="phase" id="phase">Sync your first night to start.</h1>
+    <p class="phase-sub" id="phaseSub"></p>
+    <div class="trend">
+      <div class="card-head">
+        <h2>Nightly skin temperature</h2>
+        <span class="key"><span class="sw" style="background:var(--skin)"></span>Each night</span>
+        <span class="key"><span class="sw" style="background:var(--muted);opacity:.7"></span>Cover line</span>
+        <span class="key"><span class="sw box" style="background:rgba(229,143,168,.25)"></span>After the rise</span>
+      </div>
+      <div class="chart-box"><canvas id="trendChart" aria-label="Nightly skin temperature trend"></canvas></div>
+      <div class="trend-foot">
+        <label class="switch"><input type="checkbox" id="corrToggle" checked><span class="t"></span>Adjust for room temperature</label>
+        <span id="trendNote"></span>
+      </div>
+    </div>
+  </section>
+
+  <section class="block">
+    <h2>Cycle calendar</h2>
+    <p class="meta">Tap any day to mark a period or add notes. Marked periods make the predictions more accurate.</p>
+    <div class="cal-wrap">
+      <div class="panel">
+        <div class="cal-head">
+          <h3 id="calTitle"></h3>
+          <button class="ghost" id="calPrev" aria-label="Previous month">‹</button>
+          <button class="ghost" id="calNext" aria-label="Next month">›</button>
+        </div>
+        <div class="cal" id="cal"></div>
+        <div class="legend-row">
+          <span class="key"><span class="lg" style="background:var(--luteal)"></span>Period started</span>
+          <span class="key"><span class="lg" style="background:rgba(229,143,168,.32)"></span>Period</span>
+          <span class="key"><span class="lg" style="background:rgba(127,209,196,.16)"></span>Fertile window</span>
+          <span class="key"><span class="lg" style="background:rgba(127,209,196,.42)"></span>Likely ovulation</span>
+          <span class="key"><span class="lg" style="background:rgba(229,143,168,.12)"></span>After the rise</span>
+          <span class="key"><span class="lg" style="border:1.5px dashed var(--luteal)"></span>Next period expected</span>
+          <span class="key"><span class="sw round" style="background:var(--skin);width:6px;height:6px"></span>Night recorded</span>
+          <span class="key"><span class="sw round" style="background:var(--hr);width:6px;height:6px"></span>Notes added</span>
+        </div>
+      </div>
+      <div class="panel daypanel" id="dayPanel">
+        <h3 id="dpTitle"></h3>
+        <div id="dpBody">
+          <label class="switch"><input type="checkbox" id="dpPeriod"><span class="t"></span>My period started this day</label>
+          <div class="field"><span>Flow</span><div class="chips flow" data-f="flow" data-one></div></div>
+          <div class="field"><span>Discharge</span><div class="chips dis" data-f="dis" data-one></div></div>
+          <div class="note-ok hidden" id="dpFertile">Egg-white discharge is a common sign that ovulation is close.</div>
+          <div class="field"><span>How you feel</span><div class="chips" data-f="sym"></div></div>
+          <div class="field"><span>Notes</span><textarea id="dpText" placeholder="Anything else about today"></textarea></div>
+          <p class="hint">Saved automatically on this device.</p>
+        </div>
+        <p class="hint hidden" id="dpFuture">Notes can be added for today or earlier days.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="block">
+    <h2>Heart</h2>
+    <p class="meta">Resting heart rate tends to rise and heart-rate variability (HRV) tends to fall after ovulation, which supports what the temperature shows.</p>
+    <div class="trend">
+      <div class="card-head">
+        <h3>Nightly heart rate and HRV</h3>
+        <span class="key"><span class="sw" style="background:var(--hr)"></span>Heart rate (bpm)</span>
+        <span class="key"><span class="sw" style="background:var(--hrv)"></span>HRV (ms)</span>
+      </div>
+      <div class="chart-box short"><canvas id="heartChart" aria-label="Nightly heart rate and HRV"></canvas></div>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="head-row">
+      <div>
+        <h2 id="nightTitle">Last night</h2>
+        <p class="meta" id="nightMeta">No nights yet.</p>
+      </div>
+      <label class="key">Night <select id="nightSel"></select></label>
+    </div>
+    <div class="two">
+      <div class="panel">
+        <div class="chart-box"><canvas id="nightChart" aria-label="Temperature and heart rate through the night"></canvas></div>
+        <div class="card-head" style="margin:10px 0 0">
+          <span class="key"><span class="sw" style="background:var(--skin)"></span>Skin</span>
+          <span class="key"><span class="sw" style="background:var(--room)"></span>Room</span>
+          <span class="key"><span class="sw round" style="background:var(--hr)"></span>Heart rate</span>
+        </div>
+      </div>
+      <dl class="panel stats" id="stats"></dl>
+    </div>
+  </section>
+
+  <section class="block">
+    <h2>All nights</h2>
+    <p class="meta">Nights after the temperature rise are marked in pink. Short, off-skin or restless nights are left out of the cycle estimate, with the reason shown.</p>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>Night</th><th>Hours</th><th>Skin °C</th><th>Adjusted °C</th><th>Heart rate</th><th>HRV</th><th>Worn</th><th style="text-align:left">Left out because</th></tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+    <button class="ghost more hidden" id="moreBtn">Show all nights</button>
+    <div class="empty hidden" id="emptyTable">No nights synced yet.</div>
+  </section>
+
+  <section class="block">
+    <h2>Your data</h2>
+    <p class="meta">Synced nights stay in this browser on this device; nothing is sent to a server. Save a CSV to keep a copy, or make a one-page report to share with a doctor.</p>
+    <div class="bandrow">
+      <div class="panel"><div class="k">Band battery</div><div class="v" id="battV">–</div><div class="s" id="battS">Shows after a night on battery</div></div>
+      <div class="panel"><div class="k">Nights used for your cycle</div><div class="v" id="usedV">–</div><div class="s" id="usedS"></div></div>
+      <div class="panel"><div class="k">Days with notes</div><div class="v" id="notesV">–</div><div class="s">Symptoms, discharge and flow</div></div>
+    </div>
+    <div class="actions">
+      <button class="ghost" id="reportBtn">Make doctor report</button>
+      <button class="ghost" id="saveBtn">Save all data as CSV</button>
+      <button class="ghost hidden" id="installBtn">Install as app</button>
+      <button class="ghost" id="demoBtn">Show demo data</button>
+      <button class="ghost" id="clearBtn">Clear saved data</button>
+    </div>
+  </section>
+</main>
+</div>
+
+<footer>
+  <div class="wrap">Cycle-Sense is a student prototype built for the Vishwakarma Awards 2026. Cycle phase is estimated from overnight skin temperature and heart data and is not a medical diagnosis.</div>
+</footer>
+
+<div id="report"></div>
+
+<script>
+const SVC  = 'c5e10001-7a1f-4b5e-9c2d-1f3a5b7c9d01';
+const CTRL = 'c5e10002-7a1f-4b5e-9c2d-1f3a5b7c9d01';
+const DATA = 'c5e10003-7a1f-4b5e-9c2d-1f3a5b7c9d01';
+const ON_SKIN = 50000, LUTEAL_DAYS = 14, DAY = 864e5;
+const MIN_HOURS = 3, MIN_WORN = 60, MAX_RESTLESS = 30;   // night quality rules
+const ROOM_K = 0.15;      // °C of skin change per °C of room change (estimate, to be calibrated)
+const BATT_EMPTY = 3.45;  // volts treated as "needs charging" for the forecast
+const FLOW = ['None', 'Spotting', 'Light', 'Medium', 'Heavy'];
+const DIS = ['None', 'Sticky', 'Creamy', 'Egg-white', 'Watery'];
+const SYM = ['Cramps', 'Bloating', 'Headache', 'Acne', 'Breast tenderness', 'Low mood', 'Anxious', 'Tired'];
+const $ = id => document.getElementById(id);
+
+let device = null, ctrlChar = null, buffer = '', receiving = false, connected = false;
+let store = { rows: [], clocks: {}, starts: {}, periods: [], notes: {} };
+let demo = false, demoPeriods = null, demoNotes = null, showAll = false, calMonth = null, selDay = null, corr = true;
+let charts = {};
+
+/* ---------- storage ---------- */
+function load() {
+  try {
+    store.rows = parse(localStorage.getItem('cs_rows') || '').rows;
+    store.clocks = JSON.parse(localStorage.getItem('cs_clocks') || '{}');
+    store.starts = JSON.parse(localStorage.getItem('cs_starts') || '{}');
+    store.periods = JSON.parse(localStorage.getItem('cs_periods') || '[]');
+    store.notes = JSON.parse(localStorage.getItem('cs_notes') || '{}');
+    corr = localStorage.getItem('cs_corr') !== '0';
+  } catch (_) {}
+}
+function save() {
+  try {
+    localStorage.setItem('cs_rows', toCSV(store.rows));
+    localStorage.setItem('cs_clocks', JSON.stringify(store.clocks));
+    localStorage.setItem('cs_starts', JSON.stringify(store.starts));
+    localStorage.setItem('cs_periods', JSON.stringify(store.periods));
+    localStorage.setItem('cs_notes', JSON.stringify(store.notes));
+    localStorage.setItem('cs_corr', corr ? '1' : '0');
+  } catch (_) { setMsg('Could not save in this browser. Use “Save all data as CSV” to keep a copy.', 'err'); }
+}
+
+/* ---------- CSV ---------- */
+const HEADER = 'session,t_s,skin_C,room_C,rh_pct,ir,ax_g,ay_g,az_g,batt_V,hr_bpm,rmssd_ms';
+function parse(text) {
+  const rows = [], clocks = {};
+  for (const line of text.split(/\r?\n/)) {
+    if (line.startsWith('#clock')) { const p = line.split(','); clocks[+p[1]] = (+p[3]) - (+p[2]); continue; }
+    if (!line || line.startsWith('session') || line.startsWith('#')) continue;
+    const p = line.split(',');
+    if (p.length < 10) continue;
+    rows.push({ s:+p[0], t:+p[1], skin:+p[2], room:+p[3], rh:+p[4], ir:+p[5], ax:+p[6], ay:+p[7], az:+p[8], batt:+p[9],
+                hr: p.length > 10 ? +p[10] : NaN, rmssd: p.length > 11 ? +p[11] : NaN });
+  }
+  return { rows, clocks };
+}
+const f = (v, d) => isFinite(v) ? v.toFixed(d) : 'nan';
+function toCSV(rows) {
+  return HEADER + '\n' + rows.map(r => [r.s, r.t, f(r.skin,3), f(r.room,2), f(r.rh,1), r.ir, f(r.ax,2), f(r.ay,2), f(r.az,2), f(r.batt,2), f(r.hr,0), f(r.rmssd,0)].join(',')).join('\n');
+}
+
+// add downloaded rows; give each new night a start time (exact if the band's clock was set, otherwise estimated)
+function merge(parsed) {
+  const sessions = [...new Set(parsed.rows.map(r => r.s))].sort((a, b) => b - a);
+  store.rows = store.rows.filter(r => !sessions.includes(r.s)).concat(parsed.rows).sort((a, b) => a.s - b.s || a.t - b.t);
+  Object.assign(store.clocks, parsed.clocks);
+  let end = Date.now();
+  for (const s of sessions) {
+    if (store.starts[s] || store.clocks[s]) continue;
+    const rs = parsed.rows.filter(r => r.s === s), secs = rs[rs.length - 1].t;
+    store.starts[s] = end - secs * 1000;          // this night ended roughly when the band was switched off before syncing
+    if (secs >= MIN_HOURS * 3600) end -= DAY;  // older unsynced nights: assume one per day before
+  }
+  save();
+}
+
+/* ---------- dates ---------- */
+const pad = n => String(n).padStart(2, '0');
+const key = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const fromKey = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const dayOnly = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+const daysBetween = (a, b) => Math.round((dayOnly(b) - dayOnly(a)) / DAY);
+const fmtDay = d => d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+const fmtShort = d => d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+// a night belongs to the evening it started on (a 1 am start still counts as the night before)
+function nightDay(start) { const d = new Date(start); if (d.getHours() < 12) d.setDate(d.getDate() - 1); return dayOnly(d); }
+
+/* ---------- maths ---------- */
+const median = a => { if (!a.length) return NaN; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m-1] + s[m]) / 2; };
+const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN;
+
+function nightsFrom(data) {
+  const by = new Map();
+  data.rows.forEach(r => { if (!by.has(r.s)) by.set(r.s, []); by.get(r.s).push(r); });
+  return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([s, rs]) => {
+    const worn = rs.filter(r => r.ir > ON_SKIN && isFinite(r.skin));
+    const settled = worn.filter(r => r.t >= 1800);
+    const use = settled.length >= 10 ? settled : (worn.length >= 10 ? worn : rs.filter(r => isFinite(r.skin)));
+    const hrs = rs.filter(r => isFinite(r.hr)).map(r => r.hr), hv = rs.filter(r => isFinite(r.rmssd)).map(r => r.rmssd);
+    let moved = 0, motionRows = 0;
+    for (let k = 1; k < rs.length; k++) {
+      const a = rs[k], b = rs[k-1];
+      if (![a.ax, a.ay, a.az, b.ax, b.ay, b.az].every(isFinite)) continue;
+      motionRows++; if (Math.abs(a.ax-b.ax) + Math.abs(a.ay-b.ay) + Math.abs(a.az-b.az) > 0.1) moved++;
+    }
+    const restless = motionRows ? Math.round(100 * moved / motionRows) : 0;
+    const hours = rs[rs.length - 1].t / 3600, wornPct = Math.round(100 * worn.length / rs.length);
+    const why = [];
+    if (hours < MIN_HOURS) why.push(`only ${hours.toFixed(1)} h recorded`);
+    if (wornPct < MIN_WORN) why.push(`band on skin ${wornPct}% of the night`);
+    if (restless > MAX_RESTLESS) why.push(`a lot of movement (${restless}% of minutes)`);
+    const battRows = rs.filter(r => isFinite(r.batt) && r.batt > 2);
+    const startMs = data.clocks[s] ? data.clocks[s] * 1000 : data.starts[s];
+    const start = startMs ? new Date(startMs) : null, day = start ? nightDay(start) : null;
+    return {
+      s, rows: rs, hours, start, day, exact: !!data.clocks[s], restless, why, used: false,
+      battStart: battRows.length ? battRows[0].batt : NaN, battEnd: battRows.length ? battRows[battRows.length - 1].batt : NaN,
+      label: day ? fmtDay(day) : 'Night ' + s, short: day ? fmtShort(day) : '#' + s,
+      skin: median(use.map(r => r.skin)), room: mean(rs.filter(r => isFinite(r.room)).map(r => r.room)),
+      hr: mean(hrs), rmssd: mean(hv), bursts: hrs.length,
+      worn: wornPct, batt: rs[rs.length - 1].batt
+    };
+  });
+}
+
+// "3 over 6": three nights in a row above the highest of the 6 nights before, the third at least 0.2 °C above it
+function findShift(vals) {
+  for (let i = vals.length - 3; i >= 6; i--) {
+    const base = Math.max(...vals.slice(i - 6, i));
+    if (vals[i] > base && vals[i+1] > base && vals[i+2] > base && vals[i+2] >= base + 0.2)
+      return { i, cover: base + 0.05, rise: mean(vals.slice(i)) - mean(vals.slice(i - 6, i)) };
+  }
+  return null;
+}
+
+function analyze(nights, periods) {
+  const today = dayOnly(new Date());
+  nights.forEach(n => { n.used = !n.why.length && isFinite(n.skin); });
+  const trend = nights.filter(n => n.used);
+  const roomRef = median(trend.map(n => n.room).filter(isFinite));
+  nights.forEach(n => {
+    n.adj = isFinite(n.room) && isFinite(roomRef) ? n.skin - ROOM_K * (n.room - roomRef) : n.skin;
+    n.val = corr ? n.adj : n.skin;
+  });
+  const pStarts = periods.map(fromKey).sort((a, b) => a - b);
+  const lastP = [...pStarts].reverse().find(d => d <= today) || null;
+  const cyc = lastP ? trend.filter(n => !n.day || n.day >= lastP) : trend;
+  const sh = findShift(cyc.map(n => n.val));
+  const shiftNight = sh ? cyc[sh.i] : null;
+  const ovu = shiftNight && shiftNight.day ? addDays(shiftNight.day, -1) : null;
+  const lens = [];
+  for (let k = 1; k < pStarts.length; k++) { const L = daysBetween(pStarts[k-1], pStarts[k]); if (L >= 18 && L <= 60) lens.push(L); }
+  const avgLen = lens.length ? Math.round(mean(lens)) : null;
+  const nextP = ovu ? addDays(ovu, LUTEAL_DAYS) : (lastP && avgLen ? addDays(lastP, avgLen) : null);
+  const lut = new Set(sh ? cyc.slice(sh.i).map(n => n.s) : []);
+  const shiftIdx = shiftNight ? trend.indexOf(shiftNight) : -1;
+  const cycleDay = lastP ? daysBetween(lastP, today) + 1 : null;
+  return { today, trend, cyc, sh, shiftNight, shiftIdx, ovu, pStarts, lastP, lens, avgLen, nextP, lut, cycleDay, roomRef };
+}
+
+/* ---------- charts ---------- */
+Chart.defaults.color = '#9AA6C8';
+Chart.defaults.font.family = 'Manrope, system-ui, sans-serif';
+Chart.defaults.borderColor = 'rgba(38, 57, 106, .7)';
+const bandPlugin = {
+  id: 'band',
+  beforeDatasetsDraw(chart, _, opts) {
+    if (opts.from == null || opts.from < 0) return;
+    const { ctx, chartArea: a, scales: { x } } = chart;
+    const step = x.getPixelForValue(1) - x.getPixelForValue(0);
+    const x1 = Math.max(a.left, x.getPixelForValue(opts.from) - step / 2);
+    ctx.save(); ctx.fillStyle = opts.color || 'rgba(229, 143, 168, .14)'; ctx.fillRect(x1, a.top, a.right - x1, a.bottom - a.top); ctx.restore();
+  }
+};
+function chart(id, cfg) { if (charts[id]) charts[id].destroy(); charts[id] = new Chart($(id), cfg); }
+
+/* ---------- render ---------- */
+function current() {
+  if (!demo) return { data: store, periods: store.periods, notes: store.notes };
+  const d = demoData();
+  if (!demoPeriods) demoPeriods = [...d.periods];
+  if (!demoNotes) demoNotes = JSON.parse(JSON.stringify(d.notes));
+  return { data: d, periods: demoPeriods, notes: demoNotes };
+}
+
+function render() {
+  const { data, periods, notes } = current();
+  const nights = nightsFrom(data), an = analyze(nights, periods);
+  $('demoNote').classList.toggle('hidden', !demo);
+  $('corrToggle').checked = corr;
+  $('demoBtn').textContent = demo ? 'Show my data' : 'Show demo data';
+  renderHero(nights, an);
+  renderTrend(an);
+  renderCalendar(nights, an, notes);
+  renderDay(notes, periods);
+  renderHeart(an);
+  renderNightSelect(nights, an);
+  renderTable(nights, an);
+  renderBand(nights, an, notes);
+}
+
+function renderHero(nights, an) {
+  const { trend, cyc, sh, nextP, lastP, cycleDay, today } = an;
+  let head, sub;
+  const nextTxt = nextP ? (nextP > today ? `Your next period would typically start around ${fmtDay(nextP)}.` : 'Your next period would typically start any day now.') : '';
+  if (!nights.length) {
+    head = 'Sync your first night to start.';
+    sub = 'Wear the band overnight, then sync in the morning. After about a week of nights, your temperature pattern starts to show where you are in your cycle.';
+  } else if (cyc.length < 7 && !sh) {
+    head = lastP ? `Day ${cycleDay} of your cycle.` : `${trend.length} of 7 nights tracked so far.`;
+    sub = `Your phase appears once there are about 7 full nights to compare (${cyc.length} so far in this cycle). Keep wearing the band each night.`;
+  } else if (sh) {
+    const d = cyc.length - 1 - sh.i;
+    if (d <= 16) {
+      head = `You’re likely in the luteal phase, ${d + 1} ${d ? 'nights' : 'night'} after your temperature rose.`;
+      sub = `Your skin temperature rose by about ${sh.rise.toFixed(2)} °C from ${an.shiftNight.label} and has stayed up. A rise like this usually follows ovulation. ${nextTxt}`;
+    } else {
+      head = `Your temperature has stayed high for ${d + 1} nights.`;
+      sub = 'A rise lasting longer than about 16 nights can have several causes, including pregnancy. It is worth checking with a doctor.';
+    }
+  } else {
+    head = 'No temperature rise yet, so you’re likely before ovulation.';
+    sub = (lastP ? `Day ${cycleDay} of your cycle. ` : `Tracked for ${trend.length} nights. `) +
+      (cycleDay && cycleDay > 35 ? 'Cycles this long without a rise can mean ovulation did not happen this cycle, which is common with PCOS. This is worth discussing with a doctor.'
+                                 : 'With PCOS, ovulation can come late or not at all; the band will show the rise when it happens.');
+  }
+  $('phase').textContent = head; $('phaseSub').textContent = sub;
+}
+
+function renderTrend(an) {
+  const { trend, sh, cyc, shiftIdx } = an, inCyc = new Set(cyc.map(n => n.s));
+  $('trendNote').textContent = trend.length ? (corr && isFinite(an.roomRef)
+    ? `Adjusted to your usual room temperature of ${an.roomRef.toFixed(1)} °C (${ROOM_K} °C per °C, estimated)`
+    : 'Showing measured skin temperature') : '';
+  chart('trendChart', {
+    type: 'line',
+    data: { labels: trend.map(n => n.short), datasets: [
+      { data: trend.map(n => n.val), borderColor: '#F2A57E', backgroundColor: '#F2A57E', borderWidth: 2.5, pointRadius: 3.5, pointHoverRadius: 6, tension: .3 },
+      ...(sh ? [{ data: trend.map(n => inCyc.has(n.s) ? sh.cover : null), borderColor: 'rgba(154,166,200,.7)', borderDash: [6, 6], borderWidth: 1.2, pointRadius: 0 }] : [])
+    ]},
+    options: {
+      maintainAspectRatio: false, animation: { duration: 500 },
+      plugins: { legend: { display: false }, band: { from: shiftIdx },
+        tooltip: { callbacks: { title: i => trend[i[0].dataIndex].label, label: c => {
+          if (c.datasetIndex) return `Cover line ${c.parsed.y.toFixed(2)} °C`;
+          const n = trend[c.dataIndex];
+          return corr ? [`${n.adj.toFixed(2)} °C adjusted`, `${n.skin.toFixed(2)} °C measured, room ${f(n.room, 1)} °C`] : `${n.skin.toFixed(2)} °C measured`;
+        } } } },
+      scales: { y: { ticks: { stepSize: 0.1, callback: v => v.toFixed(1) + '°' }, grace: '10%' }, x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkipPadding: 14 } } }
+    },
+    plugins: [bandPlugin]
+  });
+}
+
+$('corrToggle').onchange = e => { corr = e.target.checked; if (!demo) save(); render(); };
+
+function renderHeart(an) {
+  const t = an.trend;
+  chart('heartChart', {
+    type: 'line',
+    data: { labels: t.map(n => n.short), datasets: [
+      { label: 'Heart rate', data: t.map(n => isFinite(n.hr) ? n.hr : null), borderColor: '#C3A6F0', backgroundColor: '#C3A6F0', borderWidth: 2, pointRadius: 2.5, tension: .3, spanGaps: true, yAxisID: 'y' },
+      { label: 'HRV', data: t.map(n => isFinite(n.rmssd) ? n.rmssd : null), borderColor: '#7FD1B0', backgroundColor: '#7FD1B0', borderWidth: 2, pointRadius: 2.5, tension: .3, spanGaps: true, yAxisID: 'y2' }
+    ]},
+    options: {
+      maintainAspectRatio: false, animation: { duration: 500 }, interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { display: false }, band: { from: an.shiftIdx },
+        tooltip: { callbacks: { title: i => t[i[0].dataIndex].label, label: c => c.dataset.label + ': ' + Math.round(c.parsed.y) + (c.datasetIndex ? ' ms' : ' bpm') } } },
+      scales: {
+        x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkipPadding: 14 } },
+        y: { ticks: { color: '#C3A6F0', callback: v => v + ' bpm' }, grace: '15%' },
+        y2: { position: 'right', grid: { display: false }, ticks: { color: '#7FD1B0', callback: v => v + ' ms' }, grace: '15%' }
+      }
+    },
+    plugins: [bandPlugin]
+  });
+}
+
+function renderCalendar(nights, an, notes) {
+  if (!calMonth) { const ref = an.today; calMonth = new Date(ref.getFullYear(), ref.getMonth(), 1); }
+  $('calTitle').textContent = calMonth.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+  const recorded = new Set(nights.filter(n => n.day && n.used).map(n => key(n.day)));
+  const skipped = new Set(nights.filter(n => n.day && !n.used && n.hours >= 1).map(n => key(n.day)));
+  if (!selDay) selDay = key(an.today);
+  const starts = new Set(an.pStarts.map(key));
+  const inPeriod = d => an.pStarts.some(p => { const k = daysBetween(p, d); return k >= 0 && k < 5; });
+  const between = (d, a, b) => a && b && d >= a && d <= b;
+  const lutEnd = an.nextP ? addDays(an.nextP, -1) : null;
+  const lutFrom = an.shiftNight && an.shiftNight.day;
+  const first = (calMonth.getDay() + 6) % 7, days = new Date(calMonth.getFullYear(), calMonth.getMonth() + 1, 0).getDate();
+  let html = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(w => `<div class="wd">${w}</div>`).join('');
+  for (let i = 0; i < first; i++) html += '<div class="day out"></div>';
+  for (let dn = 1; dn <= days; dn++) {
+    const d = new Date(calMonth.getFullYear(), calMonth.getMonth(), dn), k = key(d), cls = ['day'];
+    const labels = [];
+    if (d > an.today) cls.push('future');
+    if (k === key(an.today)) { cls.push('today'); labels.push('today'); }
+    if (starts.has(k)) { cls.push('per', 'start'); labels.push('period started'); }
+    else if (inPeriod(d)) { cls.push('per'); labels.push('period'); }
+    else if (an.ovu && k === key(an.ovu)) { cls.push('ovu'); labels.push('likely ovulation'); }
+    else if (an.ovu && between(d, addDays(an.ovu, -5), an.ovu)) { cls.push('fert'); labels.push('fertile window'); }
+    else if (lutFrom && between(d, lutFrom, lutEnd || an.today)) { cls.push('lut'); labels.push('after the rise'); }
+    if (an.nextP && between(d, an.nextP, addDays(an.nextP, 4)) && !inPeriod(d)) { cls.push('pred'); labels.push('next period expected'); }
+    if (k === selDay) cls.push('sel');
+    const hasNote = notes[k] && (notes[k].flow || notes[k].dis || (notes[k].sym && notes[k].sym.length) || notes[k].text);
+    const dotHtml = (recorded.has(k) ? '<span class="n"></span>' : skipped.has(k) ? '<span class="n x"></span>' : '') + (hasNote ? '<span class="m"></span>' : '');
+    if (recorded.has(k)) labels.push('night recorded');
+    if (skipped.has(k)) labels.push('night left out');
+    if (hasNote) labels.push('notes added');
+    html += `<button class="${cls.join(' ')}" data-k="${k}" aria-label="${fmtDay(d)}${labels.length ? ', ' + labels.join(', ') : ''}">${dn}${dotHtml}</button>`;
+  }
+  $('cal').innerHTML = html;
+}
+$('cal').onclick = e => {
+  const b = e.target.closest('.day[data-k]'); if (!b) return;
+  selDay = b.dataset.k; render();
+  if (window.innerWidth < 820) $('dayPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+};
+
+/* ---------- day panel: period, flow, discharge, symptoms, notes ---------- */
+const chipHtml = list => list.map(v => `<button type="button" class="chip" data-v="${v}" aria-pressed="false">${v}</button>`).join('');
+document.querySelector('[data-f="flow"]').innerHTML = chipHtml(FLOW);
+document.querySelector('[data-f="dis"]').innerHTML = chipHtml(DIS);
+document.querySelector('[data-f="sym"]').innerHTML = chipHtml(SYM);
+function noteFor(k) { const { notes } = current(); return notes[k] || { flow: '', dis: '', sym: [], text: '' }; }
+function putNote(k, n) {
+  const { notes } = current();
+  if (!n.flow && !n.dis && !n.sym.length && !n.text) delete notes[k]; else notes[k] = n;
+  if (!demo) save();
+}
+function renderDay(notes, periods) {
+  const d = fromKey(selDay), future = d > dayOnly(new Date()), n = notes[selDay] || { flow: '', dis: '', sym: [], text: '' };
+  $('dpTitle').textContent = fmtDay(d);
+  $('dpBody').classList.toggle('hidden', future); $('dpFuture').classList.toggle('hidden', !future);
+  $('dpPeriod').checked = periods.includes(selDay);
+  document.querySelectorAll('#dayPanel .chips').forEach(box => {
+    const fld = box.dataset.f;
+    box.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', fld === 'sym' ? String(n.sym.includes(c.dataset.v)) : String(n[fld] === c.dataset.v)));
+  });
+  $('dpFertile').classList.toggle('hidden', n.dis !== 'Egg-white');
+  if (document.activeElement !== $('dpText')) $('dpText').value = n.text || '';
+}
+$('dayPanel').addEventListener('click', e => {
+  const c = e.target.closest('.chip'); if (!c) return;
+  const fld = c.parentElement.dataset.f, n = noteFor(selDay), v = c.dataset.v;
+  n.sym = n.sym || [];
+  if (fld === 'sym') n.sym = n.sym.includes(v) ? n.sym.filter(x => x !== v) : n.sym.concat(v);
+  else n[fld] = n[fld] === v ? '' : v;
+  putNote(selDay, n); render();
+});
+$('dpText').addEventListener('input', () => { const n = noteFor(selDay); n.sym = n.sym || []; n.text = $('dpText').value.slice(0, 500); putNote(selDay, n); });
+$('dpText').addEventListener('change', render);
+$('dpPeriod').onchange = e => {
+  const { periods } = current(), i = periods.indexOf(selDay);
+  if (e.target.checked && i < 0) periods.push(selDay);
+  if (!e.target.checked && i >= 0) periods.splice(i, 1);
+  if (!demo) save();
+  setMsg(e.target.checked ? `Marked ${fmtDay(fromKey(selDay))} as the first day of a period.` : `Removed the period start on ${fmtDay(fromKey(selDay))}.`, 'ok');
+  render();
+};
+$('calPrev').onclick = () => { calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() - 1, 1); render(); };
+$('calNext').onclick = () => { calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + 1, 1); render(); };
+
+function renderNightSelect(nights, an) {
+  const sel = $('nightSel'), prev = +sel.value;
+  sel.innerHTML = nights.map(n => `<option value="${n.s}">${n.label}</option>`).reverse().join('');
+  if (nights.some(n => n.s === prev)) sel.value = prev;
+  renderNight(nights, an);
+}
+$('nightSel').onchange = render;
+
+function renderNight(nights, an) {
+  const n = nights.find(x => x.s === +$('nightSel').value) || nights[nights.length - 1];
+  if (!n) { $('nightTitle').textContent = 'Last night'; $('nightMeta').textContent = 'No nights yet.'; $('stats').innerHTML = ''; if (charts.nightChart) { charts.nightChart.destroy(); delete charts.nightChart; } return; }
+  const latest = n === nights[nights.length - 1];
+  $('nightTitle').textContent = (latest ? 'Last night' : n.label) + (an.lut.has(n.s) ? ', after the rise' : '');
+  const startTxt = n.start ? `, from ${n.start.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}${n.exact ? '' : ' (estimated)'}` : '';
+  $('nightMeta').textContent = `${n.label}, ${n.hours.toFixed(1)} hours recorded${startTxt}`;
+  const row = (cls, k, v) => `<div class="${cls}"><dt>${k}</dt><dd>${v}</dd></div>`;
+  $('stats').innerHTML =
+    row('skin', 'Skin temperature', isFinite(n.skin) ? n.skin.toFixed(2) + ' °C' : '–') +
+    row('room', 'Room temperature', isFinite(n.room) ? n.room.toFixed(1) + ' °C' : '–') +
+    row('hr', 'Resting heart rate', isFinite(n.hr) ? Math.round(n.hr) + ' bpm' : '–') +
+    row('hrv', 'Heart-rate variability', isFinite(n.rmssd) ? Math.round(n.rmssd) + ' ms' : '–') +
+    row('', 'Pulse readings', n.bursts) +
+    row('', 'Band on skin', n.worn + '%') +
+    row('', 'Battery at end', isFinite(n.batt) && n.batt > 2 ? n.batt.toFixed(2) + ' V' : '–');
+  const pts = k => n.rows.filter(r => isFinite(r[k])).map(r => ({ x: r.t / 3600, y: r[k] }));
+  const clock = h => n.start ? new Date(n.start.getTime() + h * 3600e3).toLocaleTimeString('en-IN', { hour: 'numeric' }) : h + 'h';
+  chart('nightChart', {
+    type: 'line',
+    data: { datasets: [
+      { label: 'Skin', data: pts('skin'), borderColor: '#F2A57E', borderWidth: 2, pointRadius: 0, tension: .25, yAxisID: 'y' },
+      { label: 'Room', data: pts('room'), borderColor: '#8FB3E8', borderWidth: 1.5, pointRadius: 0, tension: .25, yAxisID: 'y' },
+      { label: 'Heart rate', data: pts('hr'), borderColor: '#C3A6F0', backgroundColor: '#C3A6F0', showLine: false, pointRadius: 4, yAxisID: 'y2' }
+    ]},
+    options: {
+      maintainAspectRatio: false, animation: { duration: 400 }, parsing: false, interaction: { mode: 'nearest', intersect: false },
+      plugins: { legend: { display: false }, tooltip: { callbacks: {
+        title: i => clock(i[0].parsed.x),
+        label: c => c.dataset.label + ': ' + (c.datasetIndex === 2 ? Math.round(c.parsed.y) + ' bpm' : c.parsed.y.toFixed(2) + ' °C') } } },
+      scales: {
+        x: { type: 'linear', min: 0, max: Math.ceil(n.hours * 4) / 4, ticks: { callback: clock, stepSize: n.hours > 3 ? 1 : 0.25 }, grid: { display: false } },
+        y: { ticks: { callback: v => v.toFixed(0) + '°' }, grace: '5%' },
+        y2: { position: 'right', grid: { display: false }, ticks: { callback: v => v + ' bpm', color: '#C3A6F0' }, suggestedMin: 45, suggestedMax: 90, display: pts('hr').length > 0 }
+      }
+    }
+  });
+}
+
+function renderTable(nights, an) {
+  const list = [...nights].reverse(), shown = showAll ? list : list.slice(0, 7);
+  $('tbody').innerHTML = shown.map(n => `<tr class="${an.lut.has(n.s) ? 'lut' : ''} ${n.used ? '' : 'skip'}"><td>${n.label}</td><td>${n.hours.toFixed(1)}</td><td>${f(n.skin, 2)}</td><td>${n.used ? f(n.adj, 2) : '–'}</td><td>${isFinite(n.hr) ? Math.round(n.hr) + ' bpm' : '–'}</td><td>${isFinite(n.rmssd) ? Math.round(n.rmssd) + ' ms' : '–'}</td><td>${n.worn}%</td><td class="why">${n.used ? '' : n.why.join(', ').replace(/^./, c => c.toUpperCase())}</td></tr>`).join('');
+  $('moreBtn').classList.toggle('hidden', list.length <= 7);
+  $('moreBtn').textContent = showAll ? 'Show fewer nights' : `Show all ${list.length} nights`;
+  $('emptyTable').classList.toggle('hidden', nights.length > 0);
+}
+$('moreBtn').onclick = () => { showAll = !showAll; render(); };
+
+function renderBand(nights, an, notes) {
+  const onBatt = nights.filter(n => isFinite(n.battStart) && isFinite(n.battEnd) && n.hours >= MIN_HOURS);
+  const lastAny = [...nights].reverse().find(n => isFinite(n.battEnd));
+  if (lastAny) {
+    const v = lastAny.battEnd, drops = onBatt.slice(-5).map(n => n.battStart - n.battEnd).filter(x => x > 0);
+    $('battV').textContent = v.toFixed(2) + ' V';
+    if (v <= BATT_EMPTY) $('battS').textContent = 'Charge the band before tonight';
+    else if (!drops.length) $('battS').textContent = 'Forecast shows after a full night on battery';
+    else {
+      const per = mean(drops), left = Math.floor((v - BATT_EMPTY) / per);
+      $('battS').textContent = per < 0.005 || left > 30 ? 'More than 30 nights left (rough estimate)' : `About ${left} ${left === 1 ? 'night' : 'nights'} left (uses ${per.toFixed(2)} V a night)`;
+    }
+  } else { $('battV').textContent = '–'; $('battS').textContent = 'Shows after a night on battery'; }
+  const total = nights.filter(n => n.hours >= 1).length, used = an.trend.length;
+  $('usedV').textContent = total ? `${used} of ${total}` : '–';
+  $('usedS').textContent = total ? (total - used ? `${total - used} left out: short, off skin or restless` : 'All nights had enough data') : 'No nights yet';
+  $('notesV').textContent = Object.keys(notes).length || '–';
+}
+
+/* ---------- doctor report (print or save as PDF) ---------- */
+$('reportBtn').onclick = () => {
+  const { data, periods, notes } = current();
+  const nights = nightsFrom(data), an = analyze(nights, periods), t = an.trend;
+  if (!t.length) { setMsg('The report needs at least one full night of data.', 'err'); return; }
+  const before = an.sh ? an.cyc.slice(Math.max(0, an.sh.i - 6), an.sh.i) : t, after = an.sh ? an.cyc.slice(an.sh.i) : [];
+  const excluded = nights.filter(n => !n.used && n.hours >= 1).length;
+  const cycStart = an.lastP ? key(an.lastP) : '0000';
+  const cycNotes = Object.entries(notes).filter(([k]) => k >= cycStart);
+  const symCount = {}; cycNotes.forEach(([, n]) => (n.sym || []).forEach(x => symCount[x] = (symCount[x] || 0) + 1));
+  const symTxt = Object.entries(symCount).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} (${v} ${v === 1 ? 'day' : 'days'})`).join(', ');
+  const ew = cycNotes.filter(([, n]) => n.dis === 'Egg-white').map(([k]) => fmtDay(fromKey(k)));
+  const avg = (arr, k, d) => { const v = arr.map(n => n[k]).filter(isFinite); return v.length ? mean(v).toFixed(d) : '–'; };
+  const canvas = document.createElement('canvas'); canvas.width = 1400; canvas.height = 460;
+  const rc = new Chart(canvas, {
+    type: 'line',
+    data: { labels: t.map(n => n.short), datasets: [
+      { data: t.map(n => n.val), borderColor: '#C2603A', backgroundColor: '#C2603A', borderWidth: 3, pointRadius: 4, tension: .3 },
+      ...(an.sh ? [{ data: t.map(() => an.sh.cover), borderColor: '#8A93A8', borderDash: [8, 8], borderWidth: 1.5, pointRadius: 0 }] : [])
+    ]},
+    options: { responsive: false, animation: false, devicePixelRatio: 1,
+      plugins: { legend: { display: false }, band: { from: an.shiftIdx, color: 'rgba(214, 112, 146, .13)' } },
+      scales: { y: { ticks: { color: '#3A4357', font: { size: 18 }, stepSize: 0.1, callback: v => v.toFixed(1) + ' °C' }, grid: { color: '#E3E6ED' }, grace: '10%' },
+                x: { ticks: { color: '#3A4357', font: { size: 16 }, maxRotation: 0, autoSkipPadding: 18 }, grid: { display: false } } } },
+    plugins: [bandPlugin]
+  });
+  const img = rc.toBase64Image(); rc.destroy();
+  const first = t[0], last = t[t.length - 1];
+  const rowsHtml = [
+    ['Nights recorded', `${t.length} full nights used, ${first.label} to ${last.label}` + (excluded ? `; ${excluded} left out (too short, band off skin, or restless)` : '')],
+    ['Average night length', mean(t.map(n => n.hours)).toFixed(1) + ' hours, band on skin ' + Math.round(mean(t.map(n => n.worn))) + '% of the time'],
+    ['Period starts marked', an.pStarts.length ? an.pStarts.map(fmtDay).join(', ') : 'None marked'],
+    ['Cycle lengths', an.lens.length ? an.lens.join(', ') + ' days' : 'Not enough marked periods'],
+    ['Temperature rise', an.sh ? `${an.sh.rise.toFixed(2)} °C, starting ${an.shiftNight.label}` : 'No sustained rise detected in the current cycle'],
+    ['Estimated ovulation', an.ovu ? fmtDay(an.ovu) : '–'],
+    ['Next period expected', an.nextP ? fmtDay(an.nextP) : '–'],
+    ['Symptoms this cycle', symTxt || 'None logged'],
+    ['Egg-white discharge noted', ew.length ? ew.join(', ') : 'Not logged']
+  ].map(([k, v]) => `<tr><th style="text-align:left;width:34%">${k}</th><td style="text-align:left">${v}</td></tr>`).join('');
+  const cmp = an.sh ? `<h2>Before and after the rise</h2><table><thead><tr><th style="text-align:left">Measure</th><th>6 nights before</th><th>Nights after</th></tr></thead><tbody>
+      <tr><td>Skin temperature (°C)${corr ? ', room-adjusted' : ''}</td><td>${avg(before, 'val', 2)}</td><td>${avg(after, 'val', 2)}</td></tr>
+      <tr><td>Resting heart rate (bpm)</td><td>${avg(before, 'hr', 0)}</td><td>${avg(after, 'hr', 0)}</td></tr>
+      <tr><td>Heart-rate variability, RMSSD (ms)</td><td>${avg(before, 'rmssd', 0)}</td><td>${avg(after, 'rmssd', 0)}</td></tr></tbody></table>` : '';
+  const flag = (!an.sh && an.cycleDay && an.cycleDay > 35) ? `<p><b>Note:</b> no sustained temperature rise in ${an.cycleDay} days since the last marked period, which may indicate a cycle without ovulation.</p>` : '';
+  $('report').innerHTML = `
+    <h1>Cycle-Sense overnight report</h1>
+    <p>Prepared ${fmtDay(new Date())}${demo ? ' from simulated demo data' : ''}. Overnight upper-arm skin temperature (TMP117), heart rate and HRV (MAX30102, measured only at rest).</p>
+    ${flag}
+    <h2>Summary</h2><table><tbody>${rowsHtml}</tbody></table>
+    ${cmp}
+    <h2>Nightly skin temperature</h2>
+    <p>Shaded area: nights after the sustained rise. Dashed line: cover line (highest of the 6 nights before the rise + 0.05 °C).</p>
+    <img src="${img}" alt="Nightly skin temperature chart">
+    <p class="note">Ovulation is estimated with the “3 over 6” temperature rule and is not confirmed by hormone tests. Skin temperature at the arm runs a few degrees below core temperature; only the change between nights is used.${corr ? ` Values are adjusted for room temperature (${ROOM_K} °C per °C away from the usual ${f(an.roomRef, 1)} °C; estimated factor).` : ''} Nights shorter than ${MIN_HOURS} h, with the band on skin less than ${MIN_WORN}% of the time, or with movement in more than ${MAX_RESTLESS}% of minutes are left out. Cycle-Sense is a student prototype, not a medical device.</p>`;
+  setTimeout(() => window.print(), 100);
+};
+
+/* ---------- demo data (simulated, clearly labelled) ---------- */
+let demoCache = null;
+function demoData() {
+  if (demoCache) return demoCache;
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const gauss = () => { let u = 0; for (let i = 0; i < 6; i++) u += rnd(); return (u - 3) / 1.5; };
+  const rows = [], starts = {}, NIGHTS = 26, RISE = 18, today = dayOnly(new Date());
+  for (let k = 1; k <= NIGHTS; k++) {
+    const roomN = 24 + gauss() * 1.3, lut = k >= RISE, base = 33.35 + (lut ? 0.36 : 0) + gauss() * 0.05 + ROOM_K * (roomN - 24);
+    const hours = k === 22 ? 2.4 : 7 + rnd() * 1.6, off0 = k === 9 ? 1.5 : (rnd() < .4 ? 2 + rnd() * 3 : -1);
+    const offLen = k === 9 ? 4.5 : .25, restless = k === 14;
+    const start = addDays(today, k - NIGHTS - 1); start.setHours(22, 20 + Math.floor(rnd() * 50));
+    starts[k] = start.getTime();
+    for (let t = 0; t <= hours * 3600; t += 120) {
+      const h = t / 3600, offSkin = off0 > 0 && h > off0 && h < off0 + offLen;
+      const wob = restless && rnd() < .45 ? .3 : 0;
+      const skin = offSkin ? 29 + gauss() * .3 : base - 1.4 * Math.exp(-t / 1500) + 0.12 * Math.sin(h / 2.2) + gauss() * 0.03;
+      const burst = t % 1200 === 600 && !offSkin;
+      const bStart = 4.15 - ((k - 1) % 9) * 0.07;   // charged every 9 nights
+      rows.push({ s: k, t, skin, room: roomN + 0.4 - h * 0.12 + gauss() * .05, rh: 58 + gauss(), ir: offSkin ? 900 : 92000 + gauss() * 1500,
+        ax: .02 + wob, ay: .9 - wob, az: .4, batt: bStart - h * 0.008,
+        hr: burst ? 59 + (lut ? 3.5 : 0) - h * 0.6 + gauss() * 1.5 : NaN, rmssd: burst ? 46 - (lut ? 7 : 0) + gauss() * 4 : NaN });
+    }
+  }
+  const p1 = addDays(today, -NIGHTS); // period started the evening of night 1
+  const notes = {}, nd = (off, n) => { notes[key(addDays(p1, off))] = Object.assign({ flow: '', dis: '', sym: [], text: '' }, n); };
+  nd(0, { flow: 'Heavy', sym: ['Cramps', 'Tired'] }); nd(1, { flow: 'Medium', sym: ['Cramps'] }); nd(2, { flow: 'Light' }); nd(3, { flow: 'Spotting' });
+  nd(13, { dis: 'Creamy' }); nd(15, { dis: 'Egg-white' }); nd(16, { dis: 'Egg-white', text: 'Felt energetic today' });
+  nd(21, { sym: ['Bloating'] }); nd(23, { sym: ['Breast tenderness', 'Acne'] }); nd(24, { sym: ['Low mood'] });
+  demoCache = { rows, clocks: {}, starts, notes, periods: [key(addDays(p1, -31)), key(addDays(p1, -61)), key(p1)] };
+  return demoCache;
+}
+
+/* ---------- Bluetooth ---------- */
+function setMsg(t, cls = '') { $('msg').textContent = t; $('msg').className = 'msg ' + cls; }
+function setPill(state, text) { $('pill').className = 'pill ' + state; $('pillText').textContent = text; }
+function busy(on) { $('bar').className = on ? 'bar run' : 'bar'; }
+const send = txt => ctrlChar.writeValue(new TextEncoder().encode(txt));
+
+$('syncBtn').onclick = () => connected ? download() : connect();
+async function connect() {
+  if (!navigator.bluetooth) { setMsg('This browser cannot use Bluetooth. Open this page in Google Chrome on Android, Windows or Mac.', 'err'); return; }
+  try {
+    setMsg('Choose “Cycle-Sense” in the list that opens.');
+    device = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'Cycle-Sense' }], optionalServices: [SVC] });
+    device.addEventListener('gattserverdisconnected', onGone);
+    setPill('busy', 'Connecting'); busy(true);
+    const server = await device.gatt.connect();
+    const svc = await server.getPrimaryService(SVC);
+    ctrlChar = await svc.getCharacteristic(CTRL);
+    const dataChar = await svc.getCharacteristic(DATA);
+    await dataChar.startNotifications();
+    dataChar.addEventListener('characteristicvaluechanged', onData);
+    setMsg('Connected. If your phone asks for a PIN, enter the band’s 6-digit PIN.');
+    await send('T' + Math.floor(Date.now() / 1000));   // sets the band's clock; the first time, this is when pairing happens
+    connected = true; busy(false);
+    setPill('on', 'Band connected');
+    $('syncBtn').textContent = 'Download nights';
+    setMsg('Connected and clock set. Press Download nights.', 'ok');
+  } catch (e) {
+    busy(false); setPill('', 'Band not connected');
+    if (device && device.gatt.connected) device.gatt.disconnect();
+    setMsg(e.name === 'NotFoundError' ? 'No band chosen. Switch the band off and on, then try again within 3 minutes.'
+         : e.name === 'SecurityError' || /auth|encrypt|pair/i.test(e.message) ? 'Pairing did not finish. Try again and enter the band’s 6-digit PIN when asked.'
+         : 'Could not connect: ' + e.message, 'err');
+  }
+}
+function onGone() {
+  connected = false; busy(false);
+  setPill('', 'Band not connected'); $('syncBtn').textContent = 'Connect band'; $('syncBtn').disabled = false;
+  $('afterSync').classList.add('hidden');
+  if (receiving) { receiving = false; setMsg('The band disconnected before the download finished. Switch it off and on, then sync again.', 'err'); }
+}
+async function download() {
+  buffer = ''; receiving = true; busy(true);
+  $('syncBtn').disabled = true; setPill('busy', 'Downloading'); setMsg('Downloading…');
+  try { await send('d'); }
+  catch (e) { receiving = false; busy(false); $('syncBtn').disabled = false; setMsg('Download failed: ' + e.message, 'err'); }
+}
+function onData(e) {
+  const text = new TextDecoder().decode(e.target.value);
+  if (text === '#ERASED') { setMsg('Band memory erased. Everything is saved here on this device.', 'ok'); $('afterSync').classList.add('hidden'); device.gatt.disconnect(); return; }
+  if (text === '#END') {
+    receiving = false; busy(false); $('syncBtn').disabled = false; setPill('on', 'Band connected');
+    const parsed = parse(buffer);
+    merge(parsed);
+    const n = new Set(parsed.rows.map(r => r.s)).size;
+    setMsg(`Downloaded ${parsed.rows.length} readings from ${n} ${n === 1 ? 'session' : 'sessions'}. You can now erase the band’s memory, or disconnect.`, 'ok');
+    $('afterSync').classList.remove('hidden');
+    demo = false; render();
+    return;
+  }
+  buffer += text;
+  setMsg('Downloading… ' + (buffer.length / 1024).toFixed(1) + ' KB');
+}
+$('eraseBtn').onclick = async () => {
+  if (!confirm('Erase all nights from the band? They are already saved on this device.')) return;
+  try { await send('E'); setMsg('Erasing…'); } catch (e) { setMsg('Could not erase: ' + e.message, 'err'); }
+};
+$('doneBtn').onclick = () => { if (device) device.gatt.disconnect(); setMsg('Disconnected. Bluetooth on the band switches off by itself.'); };
+
+/* ---------- data buttons ---------- */
+$('saveBtn').onclick = () => {
+  const rows = current().data.rows;
+  if (!rows.length) { setMsg('There is no data to save yet.', 'err'); return; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([toCSV(rows)], { type: 'text/csv' }));
+  a.download = (demo ? 'cycle-sense_demo_' : 'cycle-sense_') + key(new Date()) + '.csv';
+  a.click();
+};
+$('demoBtn').onclick = () => { demo = !demo; demoPeriods = null; demoNotes = null; calMonth = null; selDay = null; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+$('clearBtn').onclick = () => {
+  if (!confirm('Delete all synced nights, marked periods and notes saved in this browser?')) return;
+  store = { rows: [], clocks: {}, starts: {}, periods: [], notes: {} }; save(); demo = false; render(); setMsg('Saved data cleared.');
+};
+
+/* ---------- install as app ---------- */
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('installBtn').classList.remove('hidden'); });
+$('installBtn').onclick = async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; $('installBtn').classList.add('hidden'); };
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+
+load();
+render();
+</script>
+</body>
+</html>
