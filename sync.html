@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cycle-Sense Sync</title>
+<style>
+  :root { --ink:#2b2622; --muted:#7a6f66; --line:#e6ddd3; --accent:#b8956a; --bg:#faf7f3; --skin:#c0563c; --room:#5b7fa6; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 40px; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 18px; font-size: .95rem; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:14px; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  button { font: inherit; font-weight:600; padding:12px 18px; border-radius:10px; border:1px solid var(--accent); background:var(--accent); color:#fff; cursor:pointer; }
+  button.secondary { background:#fff; color:var(--ink); border-color:var(--line); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  #status { margin-top:12px; font-size:.95rem; color:var(--muted); }
+  #status.ok { color:#2f7a4a; } #status.err { color:#b3261e; }
+  .stats { display:grid; grid-template-columns: repeat(auto-fit, minmax(140px,1fr)); gap:10px; margin-top:12px; }
+  .stat { border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+  .stat .k { font-size:.8rem; color:var(--muted); } .stat .v { font-size:1.25rem; font-weight:700; margin-top:2px; }
+  select { font: inherit; padding:8px 10px; border-radius:8px; border:1px solid var(--line); background:#fff; }
+  canvas { width:100%; height:280px; display:block; margin-top:12px; }
+  .legend { display:flex; gap:16px; font-size:.85rem; color:var(--muted); margin-top:6px; }
+  .sw { display:inline-block; width:12px; height:3px; vertical-align:middle; margin-right:6px; }
+  .hint { font-size:.85rem; color:var(--muted); line-height:1.45; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Cycle-Sense</h1>
+  <p class="sub">Download last night's data from the band over Bluetooth.</p>
+
+  <div class="card">
+    <div class="row">
+      <button id="btnConnect">1. Connect</button>
+      <button id="btnDownload" disabled>2. Download</button>
+      <button id="btnSave" class="secondary" disabled>Save CSV</button>
+    </div>
+    <div id="status">Switch the band OFF and ON, then tap Connect within 3 minutes.</div>
+  </div>
+
+  <div class="card hidden" id="results">
+    <div class="row">
+      <label for="session">Night (session):</label>
+      <select id="session"></select>
+    </div>
+    <div class="stats" id="stats"></div>
+    <canvas id="chart"></canvas>
+    <div class="legend">
+      <span><span class="sw" style="background:var(--skin)"></span>Skin temperature</span>
+      <span><span class="sw" style="background:var(--room)"></span>Room temperature</span>
+    </div>
+  </div>
+
+  <p class="hint">Works in Chrome on Android and on Windows/Mac laptops. Turn Bluetooth on first; on older Android phones, Location must also be on for Bluetooth scanning.</p>
+</main>
+
+<script>
+const SVC  = 'c5e10001-7a1f-4b5e-9c2d-1f3a5b7c9d01';
+const CTRL = 'c5e10002-7a1f-4b5e-9c2d-1f3a5b7c9d01';
+const DATA = 'c5e10003-7a1f-4b5e-9c2d-1f3a5b7c9d01';
+
+let device, ctrlChar, dataChar, buffer = '', receiving = false, csvText = '', rows = [];
+const $ = id => document.getElementById(id);
+const status = (msg, cls='') => { const s = $('status'); s.textContent = msg; s.className = cls; };
+
+if (!navigator.bluetooth) {
+  status('This browser has no Web Bluetooth. Please open this page in Google Chrome.', 'err');
+  $('btnConnect').disabled = true;
+}
+
+$('btnConnect').onclick = async () => {
+  try {
+    status('Choose "Cycle-Sense" in the list...');
+    device = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'Cycle-Sense' }], optionalServices: [SVC] });
+    device.addEventListener('gattserverdisconnected', () => {
+      $('btnDownload').disabled = true;
+      if (!receiving) status('Disconnected. The band switches Bluetooth off after 3 minutes; switch it OFF and ON to connect again.');
+    });
+    status('Connecting...');
+    const server = await device.gatt.connect();
+    const svc = await server.getPrimaryService(SVC);
+    ctrlChar = await svc.getCharacteristic(CTRL);
+    dataChar = await svc.getCharacteristic(DATA);
+    await dataChar.startNotifications();
+    dataChar.addEventListener('characteristicvaluechanged', onData);
+    $('btnDownload').disabled = false;
+    status('Connected. Tap Download.', 'ok');
+  } catch (e) {
+    status('Could not connect: ' + e.message, 'err');
+  }
+};
+
+$('btnDownload').onclick = async () => {
+  buffer = ''; receiving = true;
+  $('btnDownload').disabled = true;
+  status('Downloading...');
+  try { await ctrlChar.writeValue(new TextEncoder().encode('d')); }
+  catch (e) { receiving = false; $('btnDownload').disabled = false; status('Download failed: ' + e.message, 'err'); }
+};
+
+function onData(e) {
+  const text = new TextDecoder().decode(e.target.value);
+  if (text === '#END') {
+    receiving = false;
+    $('btnDownload').disabled = false;
+    csvText = buffer;
+    parse(csvText);
+    $('btnSave').disabled = false;
+    status('Done: ' + rows.length + ' readings received (' + (csvText.length / 1024).toFixed(1) + ' KB).', 'ok');
+    try { device.gatt.disconnect(); } catch (_) {}
+    return;
+  }
+  buffer += text;
+  status('Downloading... ' + (buffer.length / 1024).toFixed(1) + ' KB');
+}
+
+function parse(text) {
+  rows = [];
+  for (const line of text.split(/\r?\n/)) {
+    if (!line || line.startsWith('session') || line.startsWith('#')) continue;
+    const p = line.split(',');
+    if (p.length < 10) continue;
+    rows.push({ session:+p[0], t:+p[1], skin:+p[2], room:+p[3], rh:+p[4], ir:+p[5], batt:+p[9], hr: p.length > 10 ? +p[10] : NaN, rmssd: p.length > 11 ? +p[11] : NaN });
+  }
+  const sessions = [...new Set(rows.map(r => r.session))].sort((a, b) => a - b);
+  const sel = $('session');
+  sel.innerHTML = sessions.map(s => `<option value="${s}">${s} (${rows.filter(r => r.session === s).length} readings)</option>`).join('');
+  if (sessions.length) sel.value = sessions[sessions.length - 1];
+  $('results').classList.toggle('hidden', !sessions.length);
+  draw();
+}
+$('session').onchange = draw;
+window.addEventListener('resize', draw);
+
+function draw() {
+  const s = +$('session').value;
+  const r = rows.filter(x => x.session === s && isFinite(x.skin));
+  if (!r.length) return;
+  const skins = r.map(x => x.skin), hrs = (r[r.length - 1].t / 3600);
+  const onSkin = r.filter(x => x.ir > 50000).length;
+  const avg = skins.reduce((a, b) => a + b, 0) / skins.length;
+  const hrs_ = r.filter(x => isFinite(x.hr)), hv = r.filter(x => isFinite(x.rmssd));
+  const mean = (a, k) => a.reduce((s, x) => s + x[k], 0) / a.length;
+  $('stats').innerHTML = [
+    ['Duration', hrs.toFixed(1) + ' h'],
+    ['Skin temp (avg)', avg.toFixed(2) + ' °C'],
+    ['Skin temp (min / max)', Math.min(...skins).toFixed(1) + ' / ' + Math.max(...skins).toFixed(1)],
+    ['Worn on skin', Math.round(100 * onSkin / r.length) + '%'],
+    ['Heart rate (avg)', hrs_.length ? Math.round(mean(hrs_, 'hr')) + ' bpm' : '–'],
+    ['HRV, RMSSD (avg)', hv.length ? Math.round(mean(hv, 'rmssd')) + ' ms' : '–'],
+    ['Pulse bursts OK', hrs_.length],
+    ['Battery (end)', r[r.length - 1].batt.toFixed(2) + ' V'],
+  ].map(([k, v]) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+
+  const c = $('chart'), dpr = window.devicePixelRatio || 1;
+  const W = c.clientWidth, H = c.clientHeight;
+  c.width = W * dpr; c.height = H * dpr;
+  const g = c.getContext('2d'); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
+  const L = 40, R = 10, T = 10, B = 28;
+  const all = r.flatMap(x => [x.skin, x.room]).filter(isFinite);
+  let lo = Math.floor(Math.min(...all) - 0.5), hi = Math.ceil(Math.max(...all) + 0.5);
+  const tMax = Math.max(r[r.length - 1].t, 1);
+  const X = t => L + (W - L - R) * t / tMax, Y = v => T + (H - T - B) * (hi - v) / (hi - lo);
+  g.font = '11px system-ui, sans-serif'; g.fillStyle = '#7a6f66'; g.strokeStyle = '#eee5da'; g.lineWidth = 1;
+  const step = Math.max(1, Math.round((hi - lo) / 5));
+  for (let v = lo; v <= hi; v += step) { g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(W - R, Y(v)); g.stroke(); g.fillText(v + '°', 6, Y(v) + 4); }
+  const hStep = hrs > 6 ? 2 : hrs > 2 ? 1 : 0.25;
+  for (let h = 0; h <= hrs + 1e-9; h += hStep) g.fillText(h + 'h', X(h * 3600) - 6, H - 8);
+  const line = (key, col) => {
+    g.strokeStyle = col; g.lineWidth = 2; g.beginPath();
+    r.forEach((x, i) => { if (isFinite(x[key])) (i ? g.lineTo(X(x.t), Y(x[key])) : g.moveTo(X(x.t), Y(x[key]))); });
+    g.stroke();
+  };
+  line('room', '#5b7fa6'); line('skin', '#c0563c');
+}
+
+$('btnSave').onclick = () => {
+  const blob = new Blob([csvText], { type: 'text/csv' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'cycle-sense_' + new Date().toISOString().slice(0, 10) + '.csv';
+  a.click();
+};
+</script>
+</body>
+</html>
